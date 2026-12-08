@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { execSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import pg from 'pg';
@@ -26,6 +27,7 @@ export async function migrate(url: string): Promise<void> {
 			filename TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
 		const { rows } = await c.query<{ filename: string }>('SELECT filename FROM schema_migrations');
 		const applied = new Set(rows.map((r) => r.filename));
+		let changed = false;
 		const files = readdirSync('migrations').filter((f) => f.endsWith('.sql')).sort();
 		for (const f of files) {
 			if (applied.has(f)) continue;
@@ -36,8 +38,16 @@ export async function migrate(url: string): Promise<void> {
 				await c.query('INSERT INTO schema_migrations(filename) VALUES ($1)', [f]);
 				await c.query('COMMIT');
 			} catch (e) { await c.query('ROLLBACK'); throw e; }
+			changed = true;
 		}
+		const { rows: [m] } = await c.query("SELECT to_regclass('prisma.signatures') IS NOT NULL AS signed");
+		if (changed || !m.signed) sign(url);
 	});
+}
+
+// без підпису prisma orm при кожному запуску пише CONTRACT.SIGNATURE_MISSING
+export function sign(url: string): void {
+	execSync('npx prisma db sign --no-advance-ref', { stdio: 'pipe', env: { ...process.env, DATABASE_URL: url } });
 }
 
 export const RESET_SQL = `

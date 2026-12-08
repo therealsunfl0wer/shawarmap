@@ -1,6 +1,6 @@
 # Схема бази даних
 
-_Заготовка для Олега (KD). Джерела: `migrations/001_initial_schema.sql`, `lab-5/erDiagram_3nf.png`, `lab-5/normalization.md`._
+_Заготовка для Олега (KD). Джерела: `migrations/initial_schema.sql`, `lab-5/erDiagram_3nf.png`, `lab-5/normalization.md`._
 
 ## Діаграма сутність-зв'язок (ERD)
 

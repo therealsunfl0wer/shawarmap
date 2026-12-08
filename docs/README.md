@@ -51,7 +51,7 @@ docker compose up --build
 
 ```bash
 docker compose up -d db
-npm run db:migrate    # застосовує migrations/*.sql
+npm run db:migrate    # застосовує migrations/*.sql і підписує базу для Prisma (prisma db sign)
 npm run db:seed       # очищає таблиці й завантажує seed/seed.sql в одній транзакції
 npm run demo          # викликає сценарії всіх зрізів
 ```
@@ -75,7 +75,7 @@ npm run test:coverage                                                    # по�
 ## Структура проєкту
 
 ```
-migrations/          SQL-міграції (001_initial_schema.sql: 25 таблиць, 31 індекс, 7 тригерів)
+migrations/          SQL-міграції (initial_schema.sql: 25 таблиць, 31 індекс, 7 тригерів)
 seed/seed.sql        демо-дані
 scripts/             запускач міграцій і сіду (pg)
 src/prisma/          контракт Prisma 8 (contract.prisma, contract.json, contract.d.ts) і клієнт db.ts
@@ -100,12 +100,12 @@ docs/                schema.md, queries.md, orm-cheatsheet.md
 4. Схема заморожена: змінюємо лише через новий файл у `migrations/`. `prisma migrate dev` не запускаємо.
 5. Типи в ORM: `price`, `visitedOn`, `opensAt`, `closesAt`, `statDate` це рядки; `createdAt` та інші `timestamptz` це `Date`.
 
-Шпаргалка по ORM: [docs/orm-cheatsheet.md](docs/orm-cheatsheet.md).
+Шпаргалка по ORM: [docs/orm-cheatsheet.md](orm-cheatsheet.md).
 
 ## Документація
 
-- [docs/schema.md](docs/schema.md): схема БД, ER-діаграма, рішення щодо дизайну
-- [docs/queries.md](docs/queries.md): складні запити з поясненнями
+- [docs/schema.md](schema.md): схема БД, ER-діаграма, рішення щодо дизайну
+- [docs/queries.md](queries.md): складні запити з поясненнями
 - [CONTRIBUTIONS.md](CONTRIBUTIONS.md): внесок кожного учасника
 
 ## Приклад використання

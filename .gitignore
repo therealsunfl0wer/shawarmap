@@ -18,3 +18,4 @@ dist/
 /.cursor
 /.devin
 *.log
+coverage/

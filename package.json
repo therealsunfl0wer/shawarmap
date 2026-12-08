@@ -4,8 +4,8 @@
   "private": true,
   "scripts": {
     "build": "tsc",
-    "prisma:generate": "prisma generate",
     "test": "vitest run",
+    "test:unit": "vitest run test/unit",
     "test:watch": "vitest",
     "contract:emit": "prisma contract emit",
     "demo": "tsx src/demo.ts",
@@ -27,6 +27,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "@vitest/coverage-v8": "^5.1.2",
     "prisma": "^8.0.0-rc.40",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
