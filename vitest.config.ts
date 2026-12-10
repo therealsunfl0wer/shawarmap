@@ -7,6 +7,6 @@ export default defineConfig({
     setupFiles: ['test/setup.ts'],
     fileParallelism: false,
     testTimeout: 20_000,
-    coverage: { provider: 'v8', include: ['src/**'], exclude: ['src/**/demo.ts', 'src/demo.ts'] },
+    coverage: { provider: 'v8', include: ['src/**'], exclude: ['src/**/demo.ts', 'src/demo.ts', 'src/prisma/**', 'src/spike.ts'] },
   },
 });

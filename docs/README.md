@@ -121,5 +121,4 @@ const venue = await proposeVenue({
   hours: [{ weekday: 1, opensAt: '09:00:00', closesAt: '21:00:00' }],
   menu: [{ name: 'Шаурма', description: 'класична', price: '120.00' }],
 });
-// заклад зі статусом 'pending', типами, годинами й меню створено в одній транзакції
 ```

@@ -113,7 +113,65 @@ ORDER BY venue_id, month_start;
 
 ### Запит: CTR акцій по закладах
 
-**Бізнес-питання:**
+**Бізнес-питання:** які заклади отримують найбільше кліків на кожен показ своїх акцій, якщо відкинути заклади з малою кількістю показів?
+
+**Файл:** `src/business/analytics.ts`, функція `promotionCtrByVenue(minImpressions = 100)`
+
 **SQL-запит:**
+
+```sql
+WITH per_venue AS (
+  SELECT v.venue_id, v.name AS venue,
+         SUM(ps.impressions) AS impressions,
+         SUM(ps.clicks)      AS clicks
+  FROM promotion_stat ps
+  JOIN promotion p ON p.promotion_id = ps.promotion_id
+  JOIN venue v     ON v.venue_id = p.venue_id
+  WHERE v.status = 'approved'
+  GROUP BY v.venue_id, v.name
+  HAVING SUM(ps.impressions) >= $1
+),
+with_ctr AS (
+  SELECT venue_id, venue, impressions, clicks,
+         ROUND(clicks::numeric / NULLIF(impressions, 0), 4) AS ctr
+  FROM per_venue
+)
+SELECT venue_id, venue,
+       impressions::int AS impressions,
+       clicks::int AS clicks,
+       COALESCE(ctr, 0)::float8 AS ctr,
+       RANK() OVER (ORDER BY ctr DESC NULLS LAST)::int AS ctr_rank
+FROM with_ctr
+ORDER BY ctr_rank, venue;
+```
+
 **Пояснення:**
-**Приклад виводу:**
+- CTE `per_venue` об'єднує `promotion_stat`, `promotion` і `venue` (3 таблиці) та сумує показы й кліки всіх кампаній закладу за всі дні
+- враховуються лише схвалені заклади
+- `HAVING` відсікає заклади, у яких показів менше за поріг `$1`, бо CTR на малій вибірці нерепрезентативний
+- `NULLIF(impressions, 0)` захищає від ділення на нуль, `COALESCE` перетворює такий результат на 0
+- віконна функція `RANK() OVER (ORDER BY ctr DESC)` дає однаковий ранг закладам з однаковим CTR
+- каст `::int` і `::float8` потрібен, бо драйвер повертає `numeric` і `bigint` рядками
+
+**Приклад виводу:** `npm run demo`, крок 7 блоку «Owners, promotions, accounts»
+
+| venue_id | venue | impressions | clicks | ctr | ctr_rank |
+|---|---|---|---|---|---|
+| 1 | Шаурма на Подолі | 4190 | 284 | 0.0678 | 1 |
+| 2 | Львівський лаваш | 2080 | 114 | 0.0548 | 2 |
+| 6 | Харківський донер | 1790 | 97 | 0.0542 | 3 |
+| 10 | Одеський донер | 760 | 40 | 0.0526 | 4 |
+| 8 | Буріто біля метро | 540 | 27 | 0.05 | 5 |
+| 3 | Причал | 650 | 32 | 0.0492 | 6 |
+
+Заклад 1 попереду з CTR 6,78%, а заклади 8 і 3 майже порівну близько 5%.
+
+### Інші сценарії зрізу
+
+| Що | Функція | Як зроблено |
+|---|---|---|
+| Створення | `createPromotion` (`service.ts`) | одна транзакція: перевірка закладу й автора (не в `USER_DELETION`), наявність автора в `VENUE_STAFF` (власник або менеджер), `PROMOTION` зі статусом `draft`, перший рядок `PROMOTION_STAT` з нулями |
+| Оновлення | `approveVenueClaim` (`service.ts`) | песимістичне блокування заявки `FOR UPDATE`; в одній транзакції статус заявки й дані перевірки, власник у `VENUE_STAFF` (менеджера підвищує до `owner`), відхилення інших `pending`-заявок на цей заклад; повторна обробка дає `ConflictError`, не модератор дає `ForbiddenError` |
+| Видалення | `softDeleteUser` (`service.ts`) | рядок у `USER_DELETION`, дані в `USERS` лишаються; повторне видалення ловить PK і дає `ConflictError` |
+| SELECT | `activePromotionsByCity` (`repository.ts`) | активні акції схвалених закладів міста в межах дат, нові першими, `limit/offset` і загальна кількість через `COUNT(*) OVER()` |
+| SELECT | `venueStaff` (`repository.ts`) | персонал закладу без email і хешу пароля, власник першим, видалені користувачі виключені |

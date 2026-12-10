@@ -55,6 +55,10 @@ describe('validateApproveClaim', () => {
     expect(() => validateApproveClaim({ claimId: 0, reviewerId: 2 })).toThrow(ValidationError);
     expect(() => validateApproveClaim({ claimId: 1, reviewerId: -1 })).toThrow(ValidationError);
   });
+
+  it('rejects a non-string note', () => {
+    expect(() => validateApproveClaim({ claimId: 1, reviewerId: 2, note: 5 as never })).toThrow(ValidationError);
+  });
 });
 
 describe('validateUserId', () => {

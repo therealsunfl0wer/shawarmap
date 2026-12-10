@@ -36,8 +36,8 @@ Shawarmap — backend платформи для пошуку, огляду та 
 | Роль | Де зберігається | Можливості |
 |---|---|---|
 | Користувач | `users.role = 'user'` | Пропонує заклади, пише, редагує й видаляє власні відгуки, має список обраних |
-| Модератор | `users.role = 'moderator'` | Схвалює або відхиляє заклади, видаляє чужі відгуки |
-| Адміністратор | `users.role = 'admin'` | Має права на видалення чужих відгуків, як модератор |
+| Модератор | `users.role = 'moderator'` | Схвалює або відхиляє заклади, видаляє чужі відгуки, обробляє заявки на володіння |
+| Адміністратор | `users.role = 'admin'` | Має ті самі права, що й модератор (видалення чужих відгуків, обробка заявок на володіння) |
 | Власник | `venue_staff.role = 'owner'` | Керує рекламними кампаніями свого закладу |
 | Менеджер | `venue_staff.role = 'manager'` | Керує рекламними кампаніями закладу |
 
@@ -84,6 +84,8 @@ flowchart TD
 | `analytics.ts` | Аналітичні запити |
 | `index.ts` | Публічний інтерфейс зрізу |
 | `demo.ts` | Демонстрація сценаріїв |
+
+У зрізі `src/business` вибірки `activePromotionsByCity` і `venueStaff` реалізовані через `sql()`, а не через ORM.
 
 Роль `models/` виконує `src/prisma/contract.prisma`.
 
@@ -179,6 +181,8 @@ erDiagram
 | `venue_staff` | `venue_id`, `user_id`, `role`, `added_by?`, `added_at` | PK (`venue_id`, `user_id`); CASCADE; `added_by` SET NULL |
 | `promotion` | `promotion_id`, `venue_id`, `created_by?`, `type`, `title`, `description`, `image_url`, `starts_at`, `ends_at`, `status`, `reviewed_by?`, `reviewed_at?`, `review_note?` | CHECK `ends_at >= starts_at`; FK `venue` CASCADE; користувачі SET NULL |
 | `promotion_stat` | `promotion_stat_id`, `promotion_id`, `stat_date`, `impressions`, `clicks` | UNIQUE (`promotion_id`, `stat_date`); CHECK `0 <= clicks <= impressions`; CASCADE |
+
+У ORM-контракті колонка `promotion.type` має ім'я поля `_type`.
 
 **Скарги**
 
@@ -321,26 +325,47 @@ erDiagram
 
 ## 9. Функціональні вимоги: власники, реклама, акаунти
 
-### 9.1. Створити рекламну кампанію ⬜
-- В одній транзакції створюються `promotion` і перший рядок `promotion_stat`.
-- Автор має бути власником або менеджером закладу.
-- `ends_at >= starts_at`.
+### 9.1. Створити рекламну кампанію ✅
+`createPromotion(input)`
 
-### 9.2. Схвалити заявку на володіння ⬜
-- Песимістичне блокування `SELECT ... FOR UPDATE`.
-- В одній транзакції: статус заявки та дані перевірки → власник у `venue_staff` → відхилення інших заявок на цей заклад.
-- Повторна обробка заявки дає `ConflictError`.
+**Вхід:** `venueId`, `userId`, `type?` (типово `featured`), `title`, `description`, `imageUrl`, `startsAt`, `endsAt`.
 
-### 9.3. М'яке видалення акаунта ⬜
-- Додається рядок у `user_deletion`, дані користувача зберігаються.
-- Видалені користувачі виключаються зі звичайних запитів.
+**Валідація:** додатні цілі `venueId` і `userId`; непорожні `title` і `description`; `imageUrl` з `http://` або `https://`; `type` лише `featured` або `offer`; коректні дати; `endsAt >= startsAt`.
 
-### 9.4. Вибірки ⬜
-- Активні акції в місті з пагінацією.
-- Персонал закладу.
+**Транзакція:** заклад існує → автор існує та не видалений → автор є в `venue_staff` закладу (власник або менеджер) → `promotion` (статус `draft`) → перший рядок `promotion_stat` (`stat_date` за `Europe/Kyiv`, `impressions = 0`, `clicks = 0`).
 
-### 9.5. Аналітика: CTR акцій ⬜
-`SUM(clicks) / SUM(impressions)` по закладах, з `GROUP BY`, `HAVING` і рейтингом, із захистом від ділення на нуль.
+**Результат:** кампанія з масивом `stats` з одним рядком.
+
+**Помилки:** `ValidationError`, `NotFoundError` (заклад, користувач), `ForbiddenError` (не персонал закладу, видалений користувач). За будь-якої помилки відбувається ROLLBACK.
+
+### 9.2. Схвалити заявку на володіння ✅
+`approveVenueClaim({ claimId, reviewerId, note? })`
+
+- **Песимістичне блокування:** `forUpdate()` на заявці, паралельний виклик чекає на COMMIT і бачить уже новий статус.
+- Заявка має бути у статусі `pending`, інакше `ConflictError`.
+- Рецензент існує, не видалений і має роль `moderator` або `admin`, інакше `ForbiddenError`.
+- В одній транзакції: статус заявки та дані перевірки (`reviewed_by`, `reviewed_at`, `review_note`) → власник у `venue_staff` (якщо заявник уже менеджер, роль підвищується до `owner`) → відхилення інших `pending`-заявок на цей заклад.
+- Результат: `{ claim, ownerId, rejectedClaims }`.
+
+### 9.3. М'яке видалення акаунта ✅
+`softDeleteUser(userId)`
+
+- Додається рядок у `user_deletion`, дані в `users` зберігаються.
+- Неіснуючий користувач дає `NotFoundError`, повторне видалення — `ConflictError` (PK `user_deletion`).
+- Видалені користувачі виключаються зі сценаріїв 9.1, 9.2 та вибірки `venueStaff`.
+- Результат: `{ userId, deletedAt }`.
+
+### 9.4. Вибірки ✅
+- `activePromotionsByCity(cityId, { limit, offset })`: акції зі статусом `active` схвалених закладів міста в межах дат (`starts_at <= NOW() <= ends_at`), сортування `starts_at DESC, promotion_id DESC`, `limit` 1–50 (типово 10), результат `{ total, limit, offset, items }`.
+- `venueStaff(venueId)`: персонал закладу (`user_id`, `display_name`, `role`, `added_at`) без email і хешу пароля, власник першим, видалені користувачі виключені; для неіснуючого закладу `NotFoundError`.
+
+### 9.5. Аналітика: CTR акцій ✅
+`promotionCtrByVenue(minImpressions = 100)`
+
+- Лише схвалені заклади.
+- CTE, `SUM(clicks) / SUM(impressions)` по закладах, `GROUP BY`, `HAVING SUM(impressions) >= minImpressions`, `RANK() OVER (ORDER BY ctr DESC)`.
+- Захист від ділення на нуль: `NULLIF` і `COALESCE`.
+- Поля: `venue_id`, `venue`, `impressions`, `clicks`, `ctr`, `ctr_rank`.
 
 ## 10. Спільні модулі
 
@@ -405,6 +430,8 @@ npm run db:seed
 npm run demo
 ```
 
+Якщо порт 5432 зайнятий локальним PostgreSQL, підключення йде до нього, а не до контейнера, і з'являється `password authentication failed`. Тоді треба зупинити локальну службу.
+
 ### 12.4. Команди npm
 
 | Команда | Дія |
@@ -434,10 +461,16 @@ npm run demo
 | `integration/reviews.test.ts` | Створення, редагування, видалення, права, паралельні зміни |
 | `integration/reviews-repository.test.ts` | Фільтри, сортування, пагінацію |
 | `integration/reviews-analytics.test.ts` | Місяці, `LAG`, часовий пояс |
+| `integration/business.test.ts` | Кампанії, схвалення заявок (включно з паралельним), м'яке видалення, права, відкат |
+| `integration/business-repository.test.ts` | Активні акції (фільтри, пагінація), персонал закладу |
+| `integration/business-analytics.test.ts` | CTR, `HAVING`, ранг, нульові покази |
 | `unit/errors.test.ts` | Перетворення помилок |
 | `unit/reviews-validators.test.ts` | Валідатори відгуків |
+| `unit/business-validators.test.ts` | Валідатори кампаній і заявок |
 
 **Вимоги:** покриття бізнес-логіки не менше 70%; для кожного сценарію є успішний і помилковий тест; усі тести проходять.
+
+**Поточний стан:** 13 файлів, 89 тестів, усі проходять; загальне покриття операторів 85,66%, зрізу `src/business` 98,86%.
 
 ## 14. Структура проєкту
 
@@ -456,7 +489,7 @@ shawarmap/
 ├── scripts/                     db.ts, migrate.ts, seed.ts
 ├── seed/seed.sql
 ├── src/
-│   ├── business/                index, service, demo
+│   ├── business/                index, validators, service, repository, analytics, demo
 │   ├── prisma/                  contract.prisma, contract.json, contract.d.ts, db.ts
 │   ├── reviews/                 index, validators, service, repository, analytics, demo
 │   ├── shared/                  errors, sql, tx
@@ -490,15 +523,15 @@ shawarmap/
 
 | Вимога на учасника | Олег | Андрій | Роман |
 |---|---|---|---|
-| Створення | ✅ | ✅ | ⬜ |
-| Оновлення | ⬜ | ✅ | ⬜ |
-| Видалення | ⬜ | ✅ | ⬜ |
-| 2 прості SELECT | ⬜ | ✅ | ⬜ |
-| Аналітика | ✅ | ✅ | ⬜ |
-| Тести | 🟡 | ✅ | ⬜ |
-| Демо | ⬜ | ✅ | ⬜ |
+| Створення | ✅ | ✅ | ✅ |
+| Оновлення | ⬜ | ✅ | ✅ |
+| Видалення | ⬜ | ✅ | ✅ |
+| 2 прості SELECT | ⬜ | ✅ | ✅ |
+| Аналітика | ✅ | ✅ | ✅ |
+| Тести | 🟡 | ✅ | ✅ |
+| Демо | ⬜ | ✅ | ✅ |
 
-Спільне: каркас ✅, `docs/schema.md` ⬜, `docs/queries.md` 🟡.
+Спільне: каркас ✅, `docs/schema.md` ⬜, `docs/queries.md` ✅ для Андрія й Романа, 🟡 загалом (немає відповідного розділу Олега, окрім рейтингу в місті без прикладу виводу).
 
 ## 17. Відомі обмеження
 
@@ -506,10 +539,16 @@ shawarmap/
 - `proposeVenue` не перевіряє, чи видалений автор, і не повертає типи та особливості закладу.
 - `venueRatingByCity` групує рейтинг за назвою міста, тому однойменні міста об'єднаються.
 - Оптимістичне блокування порівнює час з точністю до мілісекунд: відгук, створений прямим SQL із `NOW()`, може завжди давати `ConflictError`.
+- Немає сценаріїв створення заявок на володіння та зміни статусу кампаній (`pending`, `active`, `ended`): статус `active` і самі заявки з'являються лише з демо-даних; нові кампанії створюються зі статусом `draft`.
+- Обробка заявок на володіння дозволена лише модератору й адміністратору; це припущення, у початковій специфікації воно не було прописане.
+- `createPromotion` не вимагає статусу `approved` для закладу.
+- `softDeleteUser` лише додає рядок у `user_deletion`, запис у `users` не змінюється; фільтрація видалених користувачів зроблена в `business` та `reviews`, але не в усіх можливих запитах.
+- Вибірки `src/business` написані через `sql()` (окремий пул), тому не можуть виконуватися всередині транзакції ORM.
+- Демо `src/business/demo.ts` створює тимчасові дані й прибирає їх, але лічильники послідовностей (`promotion_id`, `venue_claim_id`) після кожного запуску зростають.
 
 ## 18. Критерії приймання
 
-1. `docker compose up --build` на чистому середовищі застосовує міграції, завантажує дані та виконує демо.
+1. `docker compose up --build` на чистому середовищі застосовує міграції, завантажує дані та виконує демо. Для зрізу `src/business` підтверджено: `app` завершується з кодом 0.
 2. Усі тести проходять, покриття бізнес-логіки не менше 70%.
 3. Кожен учасник має всі обов'язкові сценарії з тестами.
 4. Помилка всередині транзакції не залишає часткових змін.

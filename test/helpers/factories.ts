@@ -38,3 +38,44 @@ export async function createReview(o: { venueId?: number; userId?: number; ratin
     [venueId, userId, o.rating ?? 8],
   )).review_id;
 }
+
+export async function createVenueStaff(o: { venueId: number; userId: number; role?: 'owner' | 'manager' }): Promise<void> {
+  await rawQuery('INSERT INTO venue_staff(venue_id, user_id, role) VALUES ($1, $2, $3)', [o.venueId, o.userId, o.role ?? 'owner']);
+}
+
+export async function deleteUserSoft(userId: number): Promise<void> {
+  await rawQuery('INSERT INTO user_deletion(user_id, deleted_at) VALUES ($1, NOW())', [userId]);
+}
+
+export async function createClaim(o: { venueId: number; claimantId: number; status?: 'pending' | 'approved' | 'rejected' }): Promise<number> {
+  return (await id(
+    `INSERT INTO venue_claim(venue_id, claimant_id, contact_info, evidence, status)
+     VALUES ($1, $2, 'contact', 'evidence', $3) RETURNING venue_claim_id`,
+    [o.venueId, o.claimantId, o.status ?? 'pending'],
+  )).venue_claim_id;
+}
+
+export async function createPromotionRow(o: {
+  venueId: number;
+  status?: 'draft' | 'pending' | 'active' | 'ended' | 'rejected';
+  startOffsetDays?: number;
+  endOffsetDays?: number;
+  title?: string;
+}): Promise<number> {
+  const i = n();
+  return (await id(
+    `INSERT INTO promotion(venue_id, status, title, description, image_url, starts_at, ends_at)
+     VALUES ($1, $2, $3, 'desc', 'https://example.com/p.png',
+             NOW() + ($4 || ' days')::interval, NOW() + ($5 || ' days')::interval)
+     RETURNING promotion_id`,
+    [o.venueId, o.status ?? 'active', o.title ?? `Promo ${i}`, String(o.startOffsetDays ?? -1), String(o.endOffsetDays ?? 1)],
+  )).promotion_id;
+}
+
+export async function createPromotionStat(o: { promotionId: number; impressions: number; clicks: number; daysAgo?: number }): Promise<void> {
+  await rawQuery(
+    `INSERT INTO promotion_stat(promotion_id, stat_date, impressions, clicks)
+     VALUES ($1, CURRENT_DATE - $2::int, $3, $4)`,
+    [o.promotionId, o.daysAgo ?? 0, o.impressions, o.clicks],
+  );
+}

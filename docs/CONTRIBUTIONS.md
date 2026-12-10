@@ -32,3 +32,4 @@
 - Каркас: Docker Compose, міграції, сід, тестова інфраструктура, `src/shared`
 - Інтеграційні тести: `test/integration/business*.test.ts`
 - Документація: `README.md`, розділ у `docs/queries.md`
+- Тести: `test/integration/business*.test.ts`, `test/unit/business-validators.test.ts`
